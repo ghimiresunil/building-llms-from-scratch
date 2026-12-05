@@ -120,8 +120,17 @@ def main():
             config=cfg.to_dict(),
         )
 
+    # Every rank shuffles with the same seed and takes its own slice of each global batch,
+    # and a resumed run skips the batches it already trained on.
     batch_iter = get_batch_iterator(
-        cfg.train_path, cfg.batch_size, cfg.context_length, device=ctx.device
+        cfg.train_path,
+        cfg.batch_size,
+        cfg.context_length,
+        device=ctx.device,
+        seed=cfg.seed,
+        skip_batches=start_step * cfg.grad_accum,
+        rank=ctx.rank,
+        world_size=ctx.world_size,
     )
     tokens_per_step = (
         cfg.batch_size * cfg.context_length * cfg.grad_accum * ctx.world_size
@@ -129,6 +138,12 @@ def main():
 
     model.train()
     t0 = time.perf_counter()
+    accum_loss = float("nan")
+    if start_step >= cfg.train_steps and ctx.is_main:
+        print(
+            f"Nothing to train: the checkpoint already finished step {start_step - 1} of "
+            f"{cfg.train_steps}. Raise --train_steps to continue."
+        )
     for step in range(start_step, cfg.train_steps):
         lr = lr_at(
             cfg.lr_schedule,
@@ -195,19 +210,20 @@ def main():
             )
             print(f"  saved checkpoint -> {cfg.out_ckpt} (step {step})")
 
-    if ctx.is_main:
+    if ctx.is_main and start_step < cfg.train_steps:
+        # The checkpoint records the last completed step, as the periodic saves do.
         save_stage_ckpt(
             cfg.out_ckpt,
             model,
             optimizer,
             stage="pretrain",
             cfg=cfg,
-            step=cfg.train_steps,
+            step=cfg.train_steps - 1,
             metrics={"train_loss": accum_loss},
         )
         print(f"Done. Final checkpoint -> {cfg.out_ckpt}")
-        if logger:
-            logger.close()
+    if ctx.is_main and logger:
+        logger.close()
     cleanup(ctx)
 
 
