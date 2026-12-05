@@ -1,23 +1,4 @@
-"""A paged KV cache and a continuous-batching engine: the two ideas behind vLLM.
-
-``KVCache`` in ``src/models/modern/kv_cache.py`` reserves ``context_length`` slots for every
-sequence up front. Most requests stop long before that, so most of that memory is wasted,
-and a batch can only start and finish together.
-
-Paging fixes the memory. The cache becomes a pool of fixed-size *blocks* (say 16 tokens).
-Each sequence owns a *block table*, a list of block ids, and takes a new block only when it
-has filled its last one. Waste is at most one partly filled block per sequence.
-
-Continuous batching fixes the scheduling. Every step, finished sequences leave the batch
-and give their blocks back, and waiting requests join as soon as there is room. When the
-pool runs dry mid-generation, the newest request is *preempted*: its blocks are freed and it
-goes back to the queue, to be recomputed later.
-
-A production engine reads the blocks directly inside its attention kernel. Here we gather
-them into a padded tensor and call ``scaled_dot_product_attention``, which is slower but
-shows exactly the same bookkeeping. Only grouped-query attention (``attention = "gqa"``) is
-supported.
-"""
+"""A paged KV cache and a continuous-batching engine: the two ideas behind vLLM."""
 
 from __future__ import annotations
 
