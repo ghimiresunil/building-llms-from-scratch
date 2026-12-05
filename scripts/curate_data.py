@@ -1,13 +1,4 @@
-"""Clean raw pretraining text: drop low-quality documents and (near-)duplicates.
-
-Reads ``.jsonl`` or ``.jsonl.zst`` files with a ``text`` field (the format of The Pile and
-of ``scripts/data_download.py``) and writes the survivors, in the same format, to
-``--out_dir/curated.jsonl.zst``. Point ``scripts/data_preprocess.py`` at that folder to
-tokenize it.
-
-    python scripts/curate_data.py --input data/raw/train --out_dir data/curated/train
-    python scripts/curate_data.py --input data/raw/train --limit 20000 --dry_run   # stats only
-"""
+"""Clean raw pretraining text: drop low-quality documents and near-duplicates."""
 
 from __future__ import annotations
 
