@@ -1,4 +1,4 @@
-"""Supervised Fine-Tuning (SFT) core: a prompt-masked language-modeling loss and a sequence-packing utility."""
+"""Supervised fine-tuning core: a prompt-masked language-modeling loss and sequence packing."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ import torch.nn.functional as F
 
 
 def sft_loss(
-    logits: torch.Tensor, tokens: torch.Tensor, loss_mask: torch.Tensor
+    logits: torch.Tensor,
+    tokens: torch.Tensor,
+    loss_mask: torch.Tensor,
+    num_tokens: float | None = None,
 ) -> torch.Tensor:
     """Masked next-token cross-entropy."""
     # Predict token t+1 from position t (same shift the base model uses).
@@ -21,14 +24,21 @@ def sft_loss(
         logits.reshape(-1, V).float(), targets.reshape(-1).long(), reduction="none"
     )
     ce = ce.view(targets.shape) * mask
+    if num_tokens is not None:
+        return ce.sum() / max(float(num_tokens), 1.0)
     return ce.sum() / mask.sum().clamp(min=1.0)
+
+
+def count_targets(loss_mask: torch.Tensor) -> int:
+    """The number of target positions :func:`sft_loss` trains on in a ``(B, T)`` mask."""
+    return int(loss_mask[:, 1:].sum().item())
 
 
 def pack_examples(
     examples: list[tuple[list[int], list[int]]],
     context_length: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Pack ``(ids, loss_mask)`` examples into fixed-length rows of ``context_length``."""
+    """Pack ``(ids, loss_mask)`` examples into full ``context_length`` rows, dropping the tail."""
     flat_ids: list[int] = []
     flat_mask: list[int] = []
     for ids, mask in examples:
