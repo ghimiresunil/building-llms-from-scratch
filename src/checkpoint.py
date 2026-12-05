@@ -62,14 +62,7 @@ def load_checkpoint(
     *,
     trusted: bool | None = None,
 ) -> dict[str, Any]:
-    """Load a checkpoint dict with PyTorch's safe loader, which refuses to run pickled code.
-
-    Our checkpoints hold only tensors, numbers, strings, lists and dicts, so
-    ``weights_only=True`` reads them. A file that needs full unpickling (an old checkpoint
-    with custom objects, or a file from someone else) is refused unless you trust it:
-    pass ``trusted=True`` or set ``BLFS_TRUST_CHECKPOINTS=1``. Unpickling can run arbitrary
-    code, so only do that for files you made yourself.
-    """
+    """Load a checkpoint dict with PyTorch's safe loader, which refuses to run pickled code."""
     try:
         # Older checkpoints stored torch.__version__, a harmless str subclass; allow it.
         with torch.serialization.safe_globals([TorchVersion]):
