@@ -6,9 +6,26 @@ import torch
 
 
 def get_batch_iterator(
-    data_path: str, batch_size: int, context_length: int, device: str = "cpu"
+    data_path: str,
+    batch_size: int,
+    context_length: int,
+    device: str = "cpu",
+    *,
+    seed: int | None = None,
+    skip_batches: int = 0,
+    rank: int = 0,
+    world_size: int = 1,
 ) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
-    """Creates an iterator for generating batches of data from an HDF5 file."""
+    """Yield shuffled ``(inputs, targets)`` windows from an HDF5 file, resumably."""
+    if not 0 <= rank < world_size:
+        raise ValueError(f"rank {rank} is outside world_size {world_size}")
+    if skip_batches < 0:
+        raise ValueError(f"skip_batches must be 0 or more, got {skip_batches}")
+    if seed is None:
+        seed = int(np.random.randint(0, 2**31 - 1))
+    rng = np.random.default_rng(seed)
+    global_batch = batch_size * world_size
+
     # Open the HDF5 file in read mode
     with h5py.File(data_path, "r") as hdf5_file:
         # Extract the dataset of tokenized sequences
@@ -22,27 +39,34 @@ def get_batch_iterator(
 
         # Create an array of indices for examples and shuffle them for randomness
         example_idxs = np.arange(n_examples)
-        np.random.shuffle(example_idxs)
+        rng.shuffle(example_idxs)
 
         # Initialize epoch counter and example counter
         epochs = 0
         counter = 0
+        to_skip = skip_batches
 
         while True:
             # Check if the current batch exceeds the number of available examples
-            if counter + batch_size > n_examples:
+            if counter + global_batch > n_examples and counter > 0:
                 # Shuffle the indices again and reset the counter to 0
-                np.random.shuffle(example_idxs)
+                rng.shuffle(example_idxs)
                 counter = 0
-                print(
-                    f"Finished epoch {epochs}"
-                )  # Print epoch number when an epoch finishes
+                if to_skip == 0:
+                    print(
+                        f"Finished epoch {epochs}"
+                    )  # Print epoch number when an epoch finishes
                 epochs += 1  # Increment the epoch counter
 
-            # Select a batch of random indices to generate sequences
-            random_indices = (
-                example_idxs[counter : counter + batch_size] * context_length
-            )
+            if to_skip > 0:
+                # Move past a batch the resumed run already trained on, without reading it.
+                counter += global_batch
+                to_skip -= 1
+                continue
+
+            # This rank's slice of the next global batch of window starts
+            start = counter + rank * batch_size
+            random_indices = example_idxs[start : start + batch_size] * context_length
 
             # Retrieve sequences from the dataset based on the random indices
             random_samples = torch.tensor(
@@ -60,7 +84,7 @@ def get_batch_iterator(
             )  # Target sequence (second half of the random sample)
 
             # Increment the counter to move to the next batch
-            counter += batch_size
+            counter += global_batch
 
             # Yield the input and target sequences as a tuple for the current batch
             yield xb, yb
