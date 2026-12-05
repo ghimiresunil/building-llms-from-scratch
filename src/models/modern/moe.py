@@ -33,7 +33,9 @@ class MoE(nn.Module):
         flat = x.reshape(-1, C)
         probs = F.softmax(self.router(flat).float(), dim=-1)  # (N, E)
         weights, chosen = probs.topk(self.top_k, dim=-1)  # (N, k)
-        weights = (weights / weights.sum(dim=-1, keepdim=True)).to(x.dtype)
+        if self.top_k > 1:
+            weights = weights / weights.sum(dim=-1, keepdim=True)
+        weights = weights.to(x.dtype)
 
         out = torch.zeros_like(flat)
         for e, expert in enumerate(self.experts):
