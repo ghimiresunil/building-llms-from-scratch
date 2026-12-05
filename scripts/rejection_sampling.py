@@ -1,23 +1,4 @@
-"""Sample N answers per GSM8K question: report pass@1, pass@N and maj@N, and build RFT data.
-
-Examples
---------
-Measure how much test-time compute buys (no files written)::
-
-    python scripts/rejection_sampling.py --ckpt models/sft.pt --n_samples 8 --limit 200 \
-        --split test --no_write
-
-Rejection-sampling fine-tuning: keep the verified answers, then run SFT on them::
-
-    python scripts/rejection_sampling.py --ckpt models/sft.pt --n_samples 8 --keep correct
-    python scripts/train_sft.py --pretrained_ckpt models/sft.pt \
-        --data_path data/rft_packed.h5 --dev_path data/rft_dev_packed.h5 --out_ckpt models/rft.pt
-
-Sequence-level distillation: keep everything a (bigger) teacher writes::
-
-    python scripts/rejection_sampling.py --ckpt models/teacher.pt --n_samples 1 --keep all \
-        --prefix distill
-"""
+"""Sample N answers per GSM8K question: report pass@1, pass@N and maj@N, and build RFT data."""
 
 from __future__ import annotations
 
