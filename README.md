@@ -95,6 +95,17 @@ Some parts of the project are optional, so they're installed only when you ask f
 
 If you'd rather not use uv, `pip install -e ".[train]"` inside any virtual environment also works.
 
+**With Docker.** The `Dockerfile` builds the locked environment with uv, for training on a GPU server or running the tests on a real GPU:
+
+```bash
+docker build -t blfs .
+docker run --rm --gpus all blfs                       # runs the test suite
+docker run --rm --gpus all -v "$PWD/data:/app/data" -v "$PWD/models:/app/models" blfs \
+    python scripts/train_transformer.py --preset small
+```
+
+The locked PyTorch build needs an NVIDIA driver for CUDA 13 (580 or newer). For an older driver add `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126`, and for a CPU-only image `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu`.
+
 ## Settings, and how to change them
 
 Settings live in TOML files in `configs/`. They're loaded with [Dynaconf](https://www.dynaconf.com/), which lets several sources stack on top of each other, so you rarely need to edit the shipped files.
@@ -176,6 +187,7 @@ At `DEBUG`, `@log_execution` also logs each call's arguments and return value, s
 | `src/optim/` | The Muon optimizer and learning-rate schedules |
 | `src/inference/` | Sampling strategies, speculative decoding, int8 weights, a paged KV cache with continuous batching |
 | `src/curation/` | Quality filters and MinHash deduplication for pretraining text |
+| `src/benchmarks/` | ARC and LAMBADA scored as lm-evaluation-harness scores them, for base models |
 | `config/` | `settings.py`: loads every setting with Dynaconf and validates it |
 | `src/decorators/` | The shared logger and the `@log_execution` decorator |
 | `configs/` | The TOML settings files |
@@ -347,6 +359,20 @@ python scripts/eval_post_training.py --table logs/table.jsonl
 ```
 
 Small models score low in absolute terms. What's interesting is how the number moves between stages.
+
+GSM8K needs the chat format, so it says little about a base model straight out of pretraining. `scripts/eval_base.py` benchmarks any checkpoint the way base models are compared, on ARC-Easy, ARC-Challenge and LAMBADA, with the prompts and scoring rules of EleutherAI's [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness), so the numbers compare with published ones:
+
+```bash
+python scripts/eval_base.py --ckpt models/base_pretrained.pt
+python scripts/eval_base.py --ckpt models/base_pretrained.pt --tasks arc_easy --limit 500    # quicker
+uv run --with transformers python scripts/eval_base.py --hf_model openai-community/gpt2    # a reference point
+```
+
+| model | ARC-Easy acc / acc_norm | ARC-Challenge acc / acc_norm | LAMBADA acc / perplexity |
+|---|---|---|---|
+| GPT-2 124M | 43.81 / 39.48 | 19.03 / 22.70 | 32.56 / 40.06 |
+
+A model of a few million parameters sits near chance on ARC (about 25%). See [the evaluation page](docs/08_evaluation.md#the-base-model-on-standard-benchmarks) for what each metric means.
 
 You can also just talk to any checkpoint. `scripts/chat.py` reads the model's size from the checkpoint file, so there's nothing to configure:
 
