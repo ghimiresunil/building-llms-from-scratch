@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.5.0 (2026-12)
+
+Correctness fixes across pretraining, SFT, distillation, PPO and the GSM8K checker,
+base-model benchmarks, CI on GitHub Actions and a uv-based Docker image. Several fixes change
+training results, so runs are not bit-for-bit comparable with 0.4.0.
+
+### Compatibility notes
+
+- **MoE with `moe_top_k = 1`** now weighs the chosen expert by its router probability instead of
+  exactly 1, as the Switch Transformer does, so the router learns from the language-modeling
+  loss. A checkpoint trained with one expert per token gives different outputs; two or more
+  experts per token are unchanged.
+- **The dev loss of MoE models** no longer includes the balancing term (it is added in training
+  only), so it reads about `moe_aux_loss_coef` lower than before and compares with dense models.
+- **SFT and distillation with `grad_accum` above 1** train on the true full-batch gradient, so
+  their loss curves differ from 0.4.0's.
+- **GSM8K scores** can move slightly, because the answer checker now reads `.5`, `10-15` and
+  `5 + 3 = 8` correctly. This also changes the GRPO and PPO rewards.
+- **The data order**: the pretraining loader shuffles with its own seed, so a seeded run sees its
+  windows in a different order than on 0.4.0, and the DDP ranks of `pretrain_base.py` (and of
+  `train_distill.py --data_format pretrain`) now split each batch instead of drawing
+  independently. The final checkpoint of `pretrain_base.py` records the last completed step
+  (`train_steps - 1`).
+
+### Added
+
+- **Base-model benchmarks**: `scripts/eval_base.py` and `src/benchmarks/` score ARC-Easy,
+  ARC-Challenge and LAMBADA on any checkpoint with lm-evaluation-harness's prompts, rules and
+  metrics, so the numbers compare with published ones (GPT-2 124M reproduces the harness
+  exactly). The datasets are pinned to a revision and come from the `train` extra.
+  `uv run --with transformers python scripts/eval_base.py --hf_model openai-community/gpt2`
+  scores a Hugging Face model as a reference.
+- **GitHub Actions**: `ci.yml` checks that `uv.lock` is current, runs ruff (lint and format),
+  mypy, the tests on Linux (Python 3.10 and 3.13), Windows and macOS with CPU-only torch, and a
+  strict docs build; `docs.yml` publishes the site to GitHub Pages. Issue and pull-request
+  templates, and Dependabot for `uv.lock` and the workflow actions.
+- **Docker**: a `Dockerfile` that installs exactly what `uv.lock` pins (`uv sync --frozen`), with
+  a cached dependency layer and a `TORCH_INDEX` build argument for older CUDA drivers or a
+  CPU-only image.
+- `get_batch_iterator` takes `seed`, `skip_batches`, `rank` and `world_size`.
+- Tests: resumed data order, SFT and distillation token weighting, the PPO entropy bonus,
+  answer parsing, the data download and tokenization tools, the MoE router gradient, the
+  benchmarks, and `eval_base.py` end to end on both architectures without network access.
+
+### Fixed
+
+- A resumed run trained on the batches of steps 0, 1, 2... again instead of continuing the data
+  order, in both `train_transformer.py` and `pretrain_base.py`. The data seed is now saved in
+  the checkpoint and the resumed run skips what it already trained on.
+- The DDP ranks of `pretrain_base.py` and `train_distill.py` (pretraining text) shuffled
+  independently, so they trained on overlapping windows.
+- `pretrain_base.py` saved `step = train_steps` in its final checkpoint, so extending a finished
+  run skipped a step, and resuming one with nothing left to train crashed.
+- With one expert per token, the MoE router got no gradient from the language-modeling loss.
+- MoE dev loss and perplexity included the balancing term.
+- SFT's and distillation's gradient accumulation averaged micro-batch means, so a token in a
+  micro-batch with few trained tokens weighed far more than one in a full micro-batch.
+- The GSM8K checker read `<answer>.5</answer>` as 5, the hyphen in `10-15` or `COVID-19` as a
+  minus sign, and an `<answer>` holding `5 + 3 = 8` as 5.
+- PPO's `ent_coef` did nothing; it now adds the entropy bonus.
+- `prepare_pretrain_data.py --max_tokens` was ignored below 8M tokens.
+- `data_download.py` kept an HTTP error page or an interrupted download, which every later run
+  skipped as already downloaded.
+
+### Changed
+
+- Every docstring is one line, as CONTRIBUTING.md asks (39 were longer, 13 of them from 0.4.0),
+  and `tests/test_one_line_docstrings.py` keeps it that way.
+
+### Removed
+
+- The stray `llms/` folder, an outdated copy of the whole project, and the committed
+  `building_llms_from_scratch.egg-info/` and `__pycache__/` build artifacts.
+
 ## 0.4.0 (2026-10)
 
 Five techniques from how current models are actually built, each with code, a script, a
