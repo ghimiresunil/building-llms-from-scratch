@@ -1,21 +1,4 @@
-"""Exact and near-duplicate removal with MinHash and locality-sensitive hashing.
-
-The web repeats itself: the same news story on fifty sites, the same license on every
-repository, the same template with a different city name. Training on duplicates wastes
-compute and teaches the model to memorize (Lee et al. 2022, "Deduplicating Training Data
-Makes Language Models Better").
-
-Exact duplicates are easy: hash the normalized text. *Near* duplicates need a similarity,
-and the usual one is the Jaccard similarity of the documents' sets of word 5-grams
-("shingles"). Comparing every pair is quadratic, so we use two tricks:
-
-1. **MinHash** (Broder 1997). Hash every shingle with ``k`` different hash functions and
-   keep the minimum of each. The chance that two documents share a minimum equals their
-   Jaccard similarity, so the fraction of equal entries in two signatures estimates it.
-2. **LSH banding.** Cut the signature into ``b`` bands of ``r`` rows. Documents that match on
-   *all* rows of *any* band become candidates. Similar pairs almost always collide in some
-   band, dissimilar pairs almost never do, and the threshold sits near ``(1/b) ** (1/r)``.
-"""
+"""Exact and near-duplicate removal with MinHash and locality-sensitive hashing."""
 
 from __future__ import annotations
 

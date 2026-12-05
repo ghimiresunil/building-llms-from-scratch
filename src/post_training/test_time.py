@@ -1,18 +1,4 @@
-"""Spending compute at inference time: pass@k, majority voting and best-of-N.
-
-Sampling one answer per question measures what a model does on its first try. Sampling
-``n`` answers and choosing well often gains more accuracy than a lot of extra training:
-
-* ``pass@k`` -- is *any* of ``k`` samples right? The ceiling for every method below, and
-  the number RL tries to move into pass@1.
-* ``maj@k`` (self-consistency, Wang et al. 2022) -- the most common final answer wins. Needs
-  no verifier, so it works where the gold answer is unknown.
-* best-of-N -- score every sample (with a verifier or a reward model) and keep the best.
-
-Rejection-sampling fine-tuning (RFT, Yuan et al. 2023; STaR, Zelikman et al. 2022) turns
-this into training data: keep the samples a verifier accepts and run SFT on them. It is the
-simplest baseline GRPO has to beat.
-"""
+"""Spending compute at inference time: pass@k, majority voting and best-of-N."""
 
 from __future__ import annotations
 

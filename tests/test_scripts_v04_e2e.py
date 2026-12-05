@@ -1,7 +1,4 @@
-"""The 0.4 scripts end to end: distillation, long-context eval, curation, paged serving.
-
-None of these steps needs the tiktoken download, so they also run offline.
-"""
+"""The 0.4 scripts end to end: distillation, long-context eval, curation, paged serving."""
 
 from __future__ import annotations
 

@@ -1,15 +1,4 @@
-"""Measure loss at longer contexts than a model was trained on, with each RoPE scaling.
-
-Train a modern model at a short context, then see how each method holds up past it:
-
-    python scripts/eval_long_context.py --ckpt models/base_pretrained.pt \
-        --data data/pile_dev.h5 --lengths 256 512 1024
-
-``none`` just runs the model on longer inputs (the loss usually explodes); ``linear``,
-``ntk`` and ``yarn`` stretch the rotary embeddings by ``max(lengths) / trained context``,
-with no extra training. A short fine-tune at the long length (``pretrain_base.py --init_from`` with
-``--context_length 1024 --rope_scaling yarn --rope_factor 4``) closes most of what's left.
-"""
+"""Measure loss at longer contexts than a model was trained on, with each RoPE scaling."""
 
 from __future__ import annotations
 

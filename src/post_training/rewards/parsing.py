@@ -11,8 +11,10 @@ from src.post_training.chat_template import (
     THINK_OPEN,
 )
 
-# A number: optional sign, digits with optional thousands commas, optional decimal.
-_NUMBER_RE = re.compile(r"-?\$?\d[\d,]*(?:\.\d+)?")
+# A number: optional sign, digits with optional thousands commas, optional decimal, or a
+# bare decimal such as ".5". It may not start right after a letter, a digit or a point, so
+# the hyphen in "10-15" or "COVID-19" is not read as a minus sign and ".5" keeps its point.
+_NUMBER_RE = re.compile(r"(?<![\w.])-?\$?(?:\d[\d,]*(?:\.\d+)?|\.\d+)")
 _ANSWER_RE = re.compile(
     re.escape(ANSWER_OPEN) + r"(.*?)" + re.escape(ANSWER_CLOSE), re.DOTALL
 )
@@ -46,7 +48,13 @@ def extract_answer(text: str) -> float | None:
     """Extract the final number: from <answer> tags, then a #### line, then the last number."""
     m = _ANSWER_RE.search(text)
     if m:
-        n = parse_number(m.group(1))
+        inside = m.group(1)
+        # "<answer>5 + 3 = 8</answer>" answers 8, the result, not 5, the first number.
+        n = (
+            parse_number(inside.rsplit("=", 1)[-1])
+            if "=" in inside
+            else parse_number(inside)
+        )
         if n is not None:
             return n
     m = _HASH_RE.search(text)

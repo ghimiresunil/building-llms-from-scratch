@@ -1,10 +1,4 @@
-"""Heuristic quality filters, after Gopher (Rae et al. 2021) and C4 (Raffel et al. 2020).
-
-Web text is full of navigation menus, cookie banners, keyword spam, tables of numbers and
-pages repeated a thousand times. None of it teaches a model language, and all of it costs
-the same compute as good text. A handful of cheap rules removes most of it. Each rule below
-looks at one symptom; a document is dropped if any rule fires.
-"""
+"""Heuristic quality filters, after Gopher (Rae et al. 2021) and C4 (Raffel et al. 2020)."""
 
 from __future__ import annotations
 

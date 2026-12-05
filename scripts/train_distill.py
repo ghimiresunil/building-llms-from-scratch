@@ -39,7 +39,16 @@ from src.post_training.utils import (
 def batches(cfg, ctx, path: str, *, shuffle: bool, infinite: bool):
     """Yield ``(inputs, targets, mask)`` with targets already shifted by one."""
     if cfg.data_format == "pretrain":
-        it = get_batch_iterator(path, cfg.batch_size, cfg.context_length, ctx.device)
+        # One shared seed on every rank: the ranks then take disjoint slices of each batch.
+        it = get_batch_iterator(
+            path,
+            cfg.batch_size,
+            cfg.context_length,
+            ctx.device,
+            seed=cfg.seed,
+            rank=ctx.rank,
+            world_size=ctx.world_size,
+        )
         for xb, yb in it:
             yield xb, yb, torch.ones_like(yb)
         return
@@ -56,7 +65,12 @@ def batches(cfg, ctx, path: str, *, shuffle: bool, infinite: bool):
         yield tokens, None, mask
 
 
-def step_loss(student, teacher, cfg, xb, yb, mask):
+def count_targets(yb, mask) -> int:
+    """The number of positions :func:`step_loss` trains on in one batch."""
+    return int((mask if yb is not None else mask[:, 1:]).sum().item())
+
+
+def step_loss(student, teacher, cfg, xb, yb, mask, num_tokens: float | None = None):
     """Run both models on one batch and return ``(total, divergence, ce)``."""
     with torch.no_grad():
         t_logits, _ = teacher(xb)
@@ -73,6 +87,7 @@ def step_loss(student, teacher, cfg, xb, yb, mask):
         temperature=cfg.distill_temperature,
         alpha=cfg.distill_alpha,
         beta=cfg.jsd_beta,
+        num_tokens=num_tokens,
     )
 
 
@@ -150,19 +165,28 @@ def main():
         )
         set_lr(optimizer, lr)
         optimizer.zero_grad(set_to_none=True)
+        micro_batches = [next(train_it) for _ in range(cfg.grad_accum)]
+        # Divide by the trained tokens of the whole step (over all ranks), so every token
+        # weighs the same whichever micro-batch it is in. DDP then averages over ranks.
+        n_local = float(sum(count_targets(yb, mask) for _, yb, mask in micro_batches))
+        denom = max(reduce_scalar(n_local, ctx, average=False), 1.0)
+        denom /= ctx.world_size if ctx.enabled else 1
         div_sum = ce_sum = 0.0
-        for micro in range(cfg.grad_accum):
-            xb, yb, mask = next(train_it)
+        for micro, (xb, yb, mask) in enumerate(micro_batches):
             sync = micro == cfg.grad_accum - 1 or not ctx.enabled
             with (
                 contextlib.nullcontext() if sync else student.no_sync(),
                 amp_autocast(cfg.amp_dtype, ctx.device),
             ):
-                total, div, ce = step_loss(student, teacher, cfg, xb, yb, mask)
-                loss = (total + moe_balance_loss(student)) / cfg.grad_accum
+                total, div, ce = step_loss(
+                    student, teacher, cfg, xb, yb, mask, num_tokens=denom
+                )
+                loss = total + moe_balance_loss(student) / cfg.grad_accum
             loss.backward()
-            div_sum += div.item() / cfg.grad_accum
-            ce_sum += ce.item() / cfg.grad_accum
+            div_sum += div.item() * denom
+            ce_sum += ce.item() * denom
+        div_sum /= max(n_local, 1.0)
+        ce_sum /= max(n_local, 1.0)
         torch.nn.utils.clip_grad_norm_(student.parameters(), cfg.grad_clip)
         optimizer.step()
 

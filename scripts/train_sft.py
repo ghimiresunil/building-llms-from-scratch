@@ -24,7 +24,7 @@ from src.post_training.cli import parse_stage
 from src.post_training.distributed import cleanup, ddp_setup, ddp_wrap, reduce_scalar
 from src.post_training.logging_utils import MetricsLogger
 from src.post_training.optim import configure_optimizer, cosine_lr, set_lr
-from src.post_training.sft import sft_loss
+from src.post_training.sft import count_targets, sft_loss
 from src.post_training.utils import (
     amp_autocast,
     load_backbone_from_ckpt,
@@ -66,6 +66,29 @@ def model_to_save(model, use_lora: bool):
     """With LoRA, save a merged copy so the checkpoint is a plain model for the next stages."""
     plain = unwrap(model)
     return merge_lora(copy.deepcopy(plain)) if use_lora else plain
+
+
+def accumulate_gradients(model, micro_batches, cfg, ctx) -> float:
+    """Backpropagate one step's micro-batches with equal weight per token; return the loss."""
+    n_local = float(sum(count_targets(mask) for _, mask, _ in micro_batches))
+    n_global = reduce_scalar(n_local, ctx, average=False)
+    denom = max(n_global, 1.0) / (ctx.world_size if ctx.enabled else 1)
+    ce_sum = 0.0
+    for micro, (tokens, mask, _) in enumerate(micro_batches):
+        # Only sync gradients across GPUs on the last micro-batch.
+        sync = micro == len(micro_batches) - 1 or not ctx.enabled
+        with (
+            contextlib.nullcontext() if sync else model.no_sync(),
+            amp_autocast(cfg.amp_dtype, ctx.device),
+        ):
+            logits, _ = model(tokens)
+            ce = sft_loss(logits, tokens, mask, num_tokens=denom)
+            # Mixture-of-Experts models also keep their experts balanced (0 for dense models)
+            loss = ce + moe_balance_loss(model) / len(micro_batches)
+        loss.backward()
+        ce_sum += ce.item() * denom
+    # the plain SFT loss of this rank's tokens, for the log
+    return ce_sum / max(n_local, 1.0)
 
 
 @log_execution
@@ -136,24 +159,11 @@ def main():
         set_lr(optimizer, lr)
 
         optimizer.zero_grad(set_to_none=True)
-        loss_sum = 0.0
-        for micro in range(cfg.grad_accum):
-            tokens, mask, epoch = next(train_it)
-            # Only sync gradients across GPUs on the last micro-batch.
-            sync = micro == cfg.grad_accum - 1 or not ctx.enabled
-            with (
-                contextlib.nullcontext() if sync else model.no_sync(),
-                amp_autocast(cfg.amp_dtype, ctx.device),
-            ):
-                logits, _ = model(tokens)
-                ce = sft_loss(logits, tokens, mask)
-                # Mixture-of-Experts models also keep their experts balanced (0 for dense models)
-                loss = (ce + moe_balance_loss(model)) / cfg.grad_accum
-            loss.backward()
-            loss_sum += ce.item() / cfg.grad_accum  # log the plain SFT loss
+        micro_batches = [next(train_it) for _ in range(cfg.grad_accum)]
+        epoch = micro_batches[-1][2]
         if epoch >= cfg.epochs and cfg.max_steps <= 0:
             break
-        loss = torch.tensor(loss_sum)
+        loss = torch.tensor(accumulate_gradients(model, micro_batches, cfg, ctx))
         torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
         optimizer.step()
 

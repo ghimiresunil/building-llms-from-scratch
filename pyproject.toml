@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "building-llms-from-scratch"
-version = "0.4.0"
+version = "0.5.0"
 description = "Build and train an LLM from scratch in plain PyTorch: pretraining, SFT, reward modeling, PPO, DPO and GRPO, on a GPU or a laptop CPU."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -69,6 +69,7 @@ packages = [
     "config",
     "data_loader",
     "src",
+    "src.benchmarks",
     "src.curation",
     "src.decorators",
     "src.inference",
@@ -127,6 +128,7 @@ strict_equality = true  # comparing a Literal config field with a misspelled val
 [[tool.mypy.overrides]]
 module = [
     "config.settings",
+    "src.benchmarks.*",
     "src.decorators",
     "src.decorators.logging_service",
     "src.checkpoint",

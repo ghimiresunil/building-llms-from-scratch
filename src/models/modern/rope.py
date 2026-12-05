@@ -1,18 +1,4 @@
-"""Rotary position embeddings (RoPE, Su et al., 2021), plus the ways to stretch them.
-
-A model trained on ``L`` tokens has only ever seen rotation angles up to ``L * theta_i``.
-Run it on longer text and the slow pairs see angles they never met in training, and the
-loss blows up. The three ``rope_scaling`` modes below change the rotation speeds so a
-longer context maps back onto angles the model knows:
-
-* ``linear`` (position interpolation, Chen et al. 2023): slow every pair down by ``factor``.
-  Simple, but it also squeezes the fast pairs that encode local word order.
-* ``ntk`` (NTK-aware scaling, bloc97 2023): raise the base ``theta`` instead, which barely
-  touches the fast pairs and slows the slow ones by close to ``factor``.
-* ``yarn`` (Peng et al. 2023): leave pairs that rotate many times inside the original
-  context alone, interpolate the ones that rotate less than once, ramp between the two, and
-  sharpen attention a little (``0.1 * ln(factor) + 1``) to undo the entropy increase.
-"""
+"""Rotary position embeddings (RoPE), plus linear, NTK and YaRN context extension."""
 
 from __future__ import annotations
 

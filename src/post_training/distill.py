@@ -1,26 +1,4 @@
-"""Knowledge distillation: train a small student to match a bigger teacher's predictions.
-
-A one-hot label says "the next token is *cat*". The teacher's distribution says "probably
-*cat*, maybe *kitten*, certainly not *carburetor*", and that extra information (Hinton's
-"dark knowledge") is why a distilled student usually beats the same student trained on
-labels alone. It is how most small open models are made today.
-
-Three ways to compare the two distributions, per token:
-
-* ``forward_kl`` -- ``KL(teacher || student)``, the classic (Hinton et al. 2015). The student
-  must cover every token the teacher likes (mode covering). Softened with a temperature
-  ``tau`` and multiplied by ``tau**2`` so gradients keep their size.
-* ``reverse_kl`` -- ``KL(student || teacher)`` (MiniLLM, Gu et al. 2023). The student is
-  punished for putting mass where the teacher has none, so it picks the teacher's main
-  modes instead of smearing itself thin (mode seeking). Often better for small students.
-* ``jsd`` -- the generalized Jensen-Shannon divergence of GKD (Agarwal et al. 2024), which
-  moves between the two with ``beta``: near 0 it behaves like forward KL, near 1 like
-  reverse KL, and it is bounded, so a confidently wrong student can't blow up the loss.
-
-Sequence-level distillation (Kim & Rush 2016), where the student is fine-tuned on text the
-teacher *generated*, needs no new loss: generate with ``scripts/rejection_sampling.py
---keep all`` and run SFT on the result.
-"""
+"""Knowledge distillation: train a small student to match a bigger teacher's predictions."""
 
 from __future__ import annotations
 
@@ -88,14 +66,15 @@ def distillation_loss(
     temperature: float = 2.0,
     alpha: float = 0.9,
     beta: float = 0.5,
+    num_tokens: float | None = None,
 ) -> tuple[Float[Tensor, ""], Float[Tensor, ""], Float[Tensor, ""]]:
-    """``alpha * divergence + (1 - alpha) * cross-entropy``, averaged over masked tokens.
-
-    The logits at position ``t`` must already be aligned with ``targets[:, t]``. Returns
-    ``(total, divergence, cross_entropy)`` so the parts can be logged separately.
-    """
+    """``alpha * divergence + (1 - alpha) * cross-entropy``, averaged over masked tokens."""
     m = mask.to(torch.float32)
-    denom = m.sum().clamp(min=1.0)
+    denom = (
+        m.sum().clamp(min=1.0)
+        if num_tokens is None
+        else torch.tensor(max(float(num_tokens), 1.0), device=m.device)
+    )
     div = token_divergence(
         student_logits, teacher_logits.detach(), kind, temperature, beta
     )

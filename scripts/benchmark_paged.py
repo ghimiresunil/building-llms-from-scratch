@@ -1,11 +1,4 @@
-"""Continuous batching with a paged KV cache vs. one request at a time.
-
-    python scripts/benchmark_paged.py                       # a random modern model, CPU-sized
-    python scripts/benchmark_paged.py --ckpt models/sft.pt  # any arch='modern', attention='gqa' checkpoint
-
-Prints throughput for both, how full the decode batches were, and how much KV memory the
-paged cache actually used compared with a contiguous cache sized for the same batch.
-"""
+"""Continuous batching with a paged KV cache vs. one request at a time."""
 
 from __future__ import annotations
 

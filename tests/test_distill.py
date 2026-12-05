@@ -111,3 +111,33 @@ def test_distill_stage_settings() -> None:
         load_stage("distill", overrides={"distill_loss": "mse"})
     with pytest.raises(ConfigError, match="distill_temperature"):
         load_stage("distill", overrides={"distill_temperature": "0"})
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_accumulated_micro_batches_weigh_every_token_equally(kind: str) -> None:
+    # Two micro-batches with very different numbers of trained tokens. Dividing each by the
+    # token count of the whole step must give the loss (and gradient) of the full batch;
+    # averaging per micro-batch would weigh the 1 token of the first as much as all 9 others.
+    s, t = _logits(0, (2, 5, 11)).requires_grad_(True), _logits(1, (2, 5, 11))
+    targets = torch.randint(0, 11, (2, 5))
+    mask = torch.tensor([[0, 0, 1, 0, 0], [1, 1, 1, 1, 1]])
+    kw = dict(kind=kind, alpha=0.6, temperature=1.5)
+    full, _, _ = distillation_loss(s, t, targets, mask, **kw)  # type: ignore[arg-type]
+    (g_full,) = torch.autograd.grad(full, s)
+
+    n = float(mask.sum())
+    parts = [
+        distillation_loss(
+            s[i : i + 1],
+            t[i : i + 1],
+            targets[i : i + 1],
+            mask[i : i + 1],
+            num_tokens=n,
+            **kw,
+        )[0]  # type: ignore[arg-type]
+        for i in range(2)
+    ]
+    accumulated = parts[0] + parts[1]
+    (g_acc,) = torch.autograd.grad(accumulated, s)
+    assert torch.allclose(accumulated, full, atol=1e-6)
+    assert torch.allclose(g_acc, g_full, atol=1e-6)
